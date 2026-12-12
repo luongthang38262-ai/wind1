@@ -22,7 +22,6 @@ jobs:
           mkdir -p "$HOME/theos/sdks"
           curl -L https://github.com/theos/sdks/archive/master.tar.gz | tar xz -C /tmp
           mv /tmp/sdks-master/* "$HOME/theos/sdks/" || true
-          ls "$HOME/theos/sdks" | head -5
           ls -d "$HOME/theos/sdks"/iPhoneOS*.sdk | tail -3
 
       - name: ldid
@@ -30,25 +29,45 @@ jobs:
           git clone --depth 1 https://github.com/ProcursusTeam/ldid.git /tmp/ldid
           make -C /tmp/ldid -j"$(nproc)" || make -C /tmp/ldid
           sudo install -m 755 /tmp/ldid/ldid /usr/local/bin/ldid
-          ldid -h | head -3 || true
+          which ldid
 
       - name: toolchain-shim
         run: |
+          set -x
           BIN="$HOME/theos/toolchain/linux/iphone/bin"
           mkdir -p "$BIN"
           ln -sf "$(command -v clang)" "$BIN/clang"
           ln -sf "$(command -v clang++)" "$BIN/clang++"
           ln -sf "$(command -v clang)" "$BIN/cc"
           ln -sf "$(command -v clang++)" "$BIN/c++"
+          ln -sf "$(command -v ldid)" "$BIN/ldid"
+          ln -sf "$(command -v ldid)" "$HOME/theos/bin/ldid" || true
+
           LD64="$(command -v ld64.lld || true)"
           if [ -z "$LD64" ]; then LD64="$(command -v lld || true)"; fi
           echo "LD64=$LD64"
-          for n in ld ld64 ld64.lld; do ln -sf "$LD64" "$BIN/$n"; done
-          ln -sf "$(command -v ldid)" "$BIN/ldid"
-          ln -sf "$(command -v ldid)" "$HOME/theos/bin/ldid" || true
+          ls -l "$LD64"
+
+          {
+            printf '%s\n' '#!/bin/bash'
+            printf '%s\n' 'args=()'
+            printf '%s\n' 'i=0'
+            printf '%s\n' 'while [ $i -lt $# ]; do'
+            printf '%s\n' '  a="${!i}"'
+            printf '%s\n' '  if [ "$a" = "-mllvm" ]; then i=$((i+2)); continue; fi'
+            printf '%s\n' '  case "$a" in -mllvm=*) i=$((i+1)); continue;; esac'
+            printf '%s\n' '  args+=("$a")'
+            printf '%s\n' '  i=$((i+1))'
+            printf '%s\n' 'done'
+            printf '%s\n' 'echo "LD-ARGS: ${args[*]}" >> /tmp/ld.log'
+            printf '%s\n' 'exec @LD64@ "${args[@]}"'
+          } > "$BIN/ld"
+          sed -i "s|@LD64@|$LD64|g" "$BIN/ld"
+          chmod +x "$BIN/ld"
+          cp "$BIN/ld" "$BIN/ld64"
+          cp "$BIN/ld" "$BIN/ld64.lld"
           ls -la "$BIN"
-          clang --version | head -2
-          "$LD64" --version 2>&1 | head -2 || true
+          "$BIN/ld" --version 2>&1 | head -3 || true
 
       - name: makefile
         run: |
@@ -69,9 +88,12 @@ jobs:
         run: |
           set -o pipefail
           export THEOS="$HOME/theos"
-          export PATH="$THEOS/bin:/usr/local/bin:$PATH"
-          test -f "$THEOS/makefiles/common.mk" || { echo "!!! theos 缺 makefiles"; exit 1; }
+          BIN="$THEOS/toolchain/linux/iphone/bin"
+          export PATH="$BIN:$THEOS/bin:/usr/local/bin:$PATH"
+          echo "which ld: $(command -v ld)"
           if ! make package FINALPACKAGE=1 2>&1 | tee build.log; then
+            echo "===== 链接器实际参数 ====="
+            tail -n 5 /tmp/ld.log 2>/dev/null || echo "(没有 ld.log，说明 clang 没调到 shim)"
             echo "===== 编译失败，最后 80 行 ====="
             tail -n 80 build.log
             exit 1
@@ -84,8 +106,13 @@ jobs:
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          LOG=$(tail -n 250 build.log 2>/dev/null || echo "no build.log")
-          jq -Rs '{body: .}' <<< "$LOG" > /tmp/p.json
+          {
+            echo "--- build.log tail ---"
+            tail -n 200 build.log 2>/dev/null || echo "no build.log"
+            echo "--- /tmp/ld.log ---"
+            tail -n 10 /tmp/ld.log 2>/dev/null || echo "no ld.log"
+          } > /tmp/all.log
+          jq -Rs '{body: .}' < /tmp/all.log > /tmp/p.json
           curl -sS -X POST \
             -H "Authorization: Bearer $TOKEN" \
             -H "Accept: application/vnd.github+json" \

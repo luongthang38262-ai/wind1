@@ -10,7 +10,8 @@
 
 static char kVCPlayerLayerKey;
 static char kVCImageLayerKey;
-static char kVCLooperKey;
+static char kVCPlayerKey;
+static char kVCGuardKey;
 
 static void VCStripOverlay(AVCaptureVideoPreviewLayer *layer) {
     CALayer *pl = objc_getAssociatedObject(layer, &kVCPlayerLayerKey);
@@ -23,7 +24,7 @@ static void VCStripOverlay(AVCaptureVideoPreviewLayer *layer) {
         [il removeFromSuperlayer];
         objc_setAssociatedObject(layer, &kVCImageLayerKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
-    objc_setAssociatedObject(layer, &kVCLooperKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(layer, &kVCPlayerKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
 static void VCLayoutSublayer(CALayer *sub, AVCaptureVideoPreviewLayer *host, BOOL mirror) {
@@ -47,10 +48,8 @@ static void VCRemovePlayerLayer(AVCaptureVideoPreviewLayer *layer) {
         [pl removeFromSuperlayer];
         objc_setAssociatedObject(layer, &kVCPlayerLayerKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
-    objc_setAssociatedObject(layer, &kVCLooperKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(layer, &kVCPlayerKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
-
-static char kVCGuardKey;
 
 static void VCUpdateInner(AVCaptureVideoPreviewLayer *layer) {
     VCConfig *cfg = [VCConfig shared];
@@ -65,19 +64,30 @@ static void VCUpdateInner(AVCaptureVideoPreviewLayer *layer) {
         AVPlayerLayer *pl = objc_getAssociatedObject(layer, &kVCPlayerLayerKey);
         if (!pl) {
             NSURL *url = [NSURL fileURLWithPath:video];
-            AVQueuePlayer *q = [AVQueuePlayer queuePlayerWithItems:@[ [AVPlayerItem playerItemWithURL:url] ]];
-            q.muted = YES;
-            q.actionAtItemEnd = AVPlayerActionAtItemEndNone;
-            AVPlayerLooper *looper = [[AVPlayerLooper alloc] initWithPlayer:q
-                                                              templateItem:[AVPlayerItem playerItemWithURL:url]];
-            [q play];
-            pl = [AVPlayerLayer playerLayerWithPlayer:q];
+            AVPlayerItem *item = [AVPlayerItem playerItemWithURL:url];
+            AVPlayer *player = [AVPlayer playerWithPlayerItem:item];
+            player.muted = YES;
+
+            // 不用 AVPlayerLooper（SDK 里不可见），改用播放结束通知手动回绕
+            __weak AVPlayer *weakPlayer = player;
+            [[NSNotificationCenter defaultCenter] addObserverForName:AVPlayerItemDidPlayToEndTimeNotification
+                                                              object:item
+                                                               queue:[NSOperationQueue mainQueue]
+                                                          usingBlock:^(__unused NSNotification *note) {
+                AVPlayer *p = weakPlayer;
+                if (!p) return;
+                [p seekToTime:kCMTimeZero];
+                [p play];
+            }];
+            [player play];
+
+            pl = [AVPlayerLayer playerLayerWithPlayer:player];
             pl.videoGravity = (cfg.fitMode == VCFitModeFit) ? AVLayerVideoGravityResizeAspect
                                                             : AVLayerVideoGravityResizeAspectFill;
             pl.masksToBounds = YES;
             [layer addSublayer:pl];
             objc_setAssociatedObject(layer, &kVCPlayerLayerKey, pl, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            objc_setAssociatedObject(layer, &kVCLooperKey, looper, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            objc_setAssociatedObject(layer, &kVCPlayerKey, player, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             NSLog(@"[vcam] 预览层接管 %@", video);
         }
         VCLayoutSublayer(pl, layer, cfg.mirror);

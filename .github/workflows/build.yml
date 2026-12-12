@@ -33,7 +33,6 @@ jobs:
 
       - name: toolchain-shim
         run: |
-          set -x
           BIN="$HOME/theos/toolchain/linux/iphone/bin"
           mkdir -p "$BIN"
           ln -sf "$(command -v clang)" "$BIN/clang"
@@ -43,31 +42,24 @@ jobs:
           ln -sf "$(command -v ldid)" "$BIN/ldid"
           ln -sf "$(command -v ldid)" "$HOME/theos/bin/ldid" || true
 
-          LD64="$(command -v ld64.lld || true)"
-          if [ -z "$LD64" ]; then LD64="$(command -v lld || true)"; fi
-          echo "LD64=$LD64"
-          ls -l "$LD64"
+          if [ -x /usr/bin/ld64.lld ]; then
+            LLDTOOL=/usr/bin/ld64.lld; FLAVOR=""
+          elif [ -x /usr/bin/lld ]; then
+            LLDTOOL=/usr/bin/lld; FLAVOR="-flavor darwin"
+          else
+            LLDTOOL="$(command -v ld64.lld || command -v lld)"; FLAVOR=""
+          fi
+          echo "LLDTOOL=$LLDTOOL FLAVOR=$FLAVOR"
+          ls -l "$LLDTOOL"
 
-          {
-            printf '%s\n' '#!/bin/bash'
-            printf '%s\n' 'args=()'
-            printf '%s\n' 'i=0'
-            printf '%s\n' 'while [ $i -lt $# ]; do'
-            printf '%s\n' '  a="${!i}"'
-            printf '%s\n' '  if [ "$a" = "-mllvm" ]; then i=$((i+2)); continue; fi'
-            printf '%s\n' '  case "$a" in -mllvm=*) i=$((i+1)); continue;; esac'
-            printf '%s\n' '  args+=("$a")'
-            printf '%s\n' '  i=$((i+1))'
-            printf '%s\n' 'done'
-            printf '%s\n' 'echo "LD-ARGS: ${args[*]}" >> /tmp/ld.log'
-            printf '%s\n' 'exec @LD64@ "${args[@]}"'
-          } > "$BIN/ld"
-          sed -i "s|@LD64@|$LD64|g" "$BIN/ld"
+          echo 'IyEvYmluL2Jhc2gKIyBsZCBzaGlt77ya5oqKIHRoZW9zIOeahOaXp+W8jyBBcHBsZSBsZDY0IOWPguaVsOe/u+ivkeaIkCBsZDY0LmxsZCDorqTor4bnmoTmlrDlvI/lhpnms5UKb3V0PSgpCndoaWxlIFsgJCMgLWd0IDAgXTsgZG8KICBhPSIkMSIKICBjYXNlICIkYSIgaW4KICAgIC1tbGx2bSkKICAgICAgaWYgWyAkIyAtZ2UgMiBdOyB0aGVuIHNoaWZ0IDI7IGVsc2Ugc2hpZnQ7IGZpCiAgICAgIGNvbnRpbnVlIDs7CiAgICAtbWxsdm09KikKICAgICAgc2hpZnQ7IGNvbnRpbnVlIDs7CiAgICAtbXVsdGlwbHlfZGVmaW5lZCkKICAgICAgaWYgWyAkIyAtZ2UgMiBdOyB0aGVuIHNoaWZ0IDI7IGVsc2Ugc2hpZnQ7IGZpCiAgICAgIGNvbnRpbnVlIDs7CiAgICAtbHJvb3Rfb2xkYWJpfC1scm9vdCkKICAgICAgc2hpZnQ7IGNvbnRpbnVlIDs7CiAgICAtaXBob25lb3NfdmVyc2lvbl9taW58LW1pb3NfdmVyc2lvbl9taW58LW1pcGhvbmVvcy12ZXJzaW9uLW1pbikKICAgICAgaWYgWyAkIyAtZ2UgMiBdOyB0aGVuCiAgICAgICAgb3V0Kz0oIi1wbGF0Zm9ybV92ZXJzaW9uIiAiaW9zIiAiJDIiICIkMiIpOyBzaGlmdCAyCiAgICAgIGVsc2UKICAgICAgICBzaGlmdAogICAgICBmaQogICAgICBjb250aW51ZSA7OwogICAgLWR5bGliX2luc3RhbGxfbmFtZSkKICAgICAgaWYgWyAkIyAtZ2UgMiBdOyB0aGVuIG91dCs9KCItaW5zdGFsbF9uYW1lIiAiJDIiKTsgc2hpZnQgMjsgZWxzZSBzaGlmdDsgZmkKICAgICAgY29udGludWUgOzsKICBlc2FjCiAgb3V0Kz0oIiRhIik7IHNoaWZ0CmRvbmUKZWNobyAiTEQtQVJHUzogJHtvdXRbKl19IiA+PiAvdG1wL2xkLmxvZwpleGVjIEBMTERUT09MQCBARkxBVk9SQCAiJHtvdXRbQF19Igo=' | base64 -d > "$BIN/ld"
+          sed -i "s|@LLDTOOL@|$LLDTOOL|g" "$BIN/ld"
+          sed -i "s|@FLAVOR@|$FLAVOR|g" "$BIN/ld"
           chmod +x "$BIN/ld"
           cp "$BIN/ld" "$BIN/ld64"
           cp "$BIN/ld" "$BIN/ld64.lld"
-          ls -la "$BIN"
-          "$BIN/ld" --version 2>&1 | head -3 || true
+          head -3 "$BIN/ld"
+          tail -2 "$BIN/ld"
 
       - name: makefile
         run: |
@@ -93,7 +85,7 @@ jobs:
           echo "which ld: $(command -v ld)"
           if ! make package FINALPACKAGE=1 2>&1 | tee build.log; then
             echo "===== 链接器实际参数 ====="
-            tail -n 5 /tmp/ld.log 2>/dev/null || echo "(没有 ld.log，说明 clang 没调到 shim)"
+            tail -n 4 /tmp/ld.log 2>/dev/null || echo "(没有 ld.log)"
             echo "===== 编译失败，最后 80 行 ====="
             tail -n 80 build.log
             exit 1
@@ -110,7 +102,7 @@ jobs:
             echo "--- build.log tail ---"
             tail -n 200 build.log 2>/dev/null || echo "no build.log"
             echo "--- /tmp/ld.log ---"
-            tail -n 10 /tmp/ld.log 2>/dev/null || echo "no ld.log"
+            tail -n 6 /tmp/ld.log 2>/dev/null || echo "no ld.log"
           } > /tmp/all.log
           jq -Rs '{body: .}' < /tmp/all.log > /tmp/p.json
           curl -sS -X POST \

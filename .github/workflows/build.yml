@@ -42,6 +42,17 @@ jobs:
           ln -sf "$(command -v ldid)" "$BIN/ldid"
           ln -sf "$(command -v ldid)" "$HOME/theos/bin/ldid" || true
 
+          STRIP=""
+          for c in llvm-strip llvm-strip-20 llvm-strip-19 llvm-strip-18 llvm-strip-17 llvm-strip-16; do
+            if command -v "$c" >/dev/null 2>&1; then STRIP="$(command -v "$c")"; break; fi
+          done
+          if [ -z "$STRIP" ]; then
+            STRIP="$(ls /usr/lib/llvm-*/bin/llvm-strip 2>/dev/null | head -1)"
+          fi
+          if [ -z "$STRIP" ]; then STRIP=/bin/true; fi
+          echo "STRIP=$STRIP"
+          ln -sf "$STRIP" "$BIN/strip"
+
           if [ -x /usr/bin/ld64.lld ]; then
             LLDTOOL=/usr/bin/ld64.lld; FLAVOR=""
           elif [ -x /usr/bin/lld ]; then
@@ -58,8 +69,7 @@ jobs:
           chmod +x "$BIN/ld"
           cp "$BIN/ld" "$BIN/ld64"
           cp "$BIN/ld" "$BIN/ld64.lld"
-          head -3 "$BIN/ld"
-          tail -2 "$BIN/ld"
+          ls -la "$BIN"
 
       - name: makefile
         run: |
@@ -82,7 +92,6 @@ jobs:
           export THEOS="$HOME/theos"
           BIN="$THEOS/toolchain/linux/iphone/bin"
           export PATH="$BIN:$THEOS/bin:/usr/local/bin:$PATH"
-          echo "which ld: $(command -v ld)"
           if ! make package FINALPACKAGE=1 2>&1 | tee build.log; then
             echo "===== 链接器实际参数 ====="
             tail -n 4 /tmp/ld.log 2>/dev/null || echo "(没有 ld.log)"

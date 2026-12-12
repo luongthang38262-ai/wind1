@@ -1,4 +1,5 @@
 name: build
+
 on: [push, pull_request, workflow_dispatch]
 
 jobs:
@@ -6,29 +7,51 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: 安装依赖
+
+      - name: deps
         run: |
           sudo apt-get update
           sudo apt-get install -y make clang perl libssl-dev libplist-dev libpng-dev \
             libjpeg-dev libtiff-dev libwebp-dev liblcms2-dev libzstd-dev liblzma-dev \
             libcurl4-openssl-dev zlib1g-dev fakeroot xz-utils unzip
-      - name: 拉 theos 和 iOS SDK
+
+      - name: theos-sdk
         run: |
           git clone --recursive https://github.com/theos/theos.git "$HOME/theos"
           mkdir -p "$HOME/theos/sdks"
           curl -L https://github.com/theos/sdks/archive/master.tar.gz | tar xz -C /tmp
-          mv /tmp/sdks-master/* "$HOME/theos/sdks/"
-      - name: 定位工程
+          mv /tmp/sdks-master/* "$HOME/theos/sdks/" || true
+          echo "--- theos 顶层 ---"
+          ls "$HOME/theos"
+          echo "--- sdks ---"
+          ls "$HOME/theos/sdks" | head -20
+
+      - name: makefile
         run: |
-          if [ -f Makefile ]; then echo "PROJ=." >> "$GITHUB_ENV"
-          elif [ -f vcam-rootless/Makefile ]; then echo "PROJ=vcam-rootless" >> "$GITHUB_ENV"
-          else echo "找不到 Makefile" && exit 1; fi
-      - name: 编译
+          cat > Makefile <<'VCAMEOF'
+          TARGET := iphone:clang:latest:15.0
+          ARCHS = arm64 arm64e
+          THEOS_PACKAGE_SCHEME = rootless
+          include $(THEOS)/makefiles/common.mk
+          TWEAK_NAME = vcamrootless
+          vcamrootless_FILES = Tweak.xm VCConfig.m VCPlayer.m VCProxy.m VCPreview.m
+          vcamrootless_CFLAGS = -fobjc-arc -O2
+          vcamrootless_FRAMEWORKS = Foundation UIKit AVFoundation CoreMedia CoreVideo CoreImage QuartzCore ImageIO
+          include $(THEOS_MAKE_PATH)/tweak.mk
+          VCAMEOF
+          echo "--- 生成的 Makefile（^I 表示 Tab）---"
+          cat -A Makefile
+
+      - name: build
         run: |
+          set -o pipefail
           export THEOS="$HOME/theos"
-          cd "$PROJ"
-          make clean && make package FINALPACKAGE=1
+          export PATH="$THEOS/bin:$PATH"
+          make package FINALPACKAGE=1 2>&1 | tee build.log
+          echo "===== build.log 最后 40 行 ====="
+          tail -n 40 build.log
           ls -lh packages/
+
       - uses: actions/upload-artifact@v4
         with:
           name: vcamrootless-deb

@@ -1,0 +1,9 @@
+Package: com.zd.vcamrootless
+Name: VCam (Rootless)
+Version: 0.2.0
+Architecture: iphoneos-arm64
+Description: 用预置视频替换相机画面 — Dopamine / rootless 版，无管理 App，放文件即生效。四层接管：帧流 / 预览层 / 拍照 / 录像。
+Maintainer: zd
+Author: zd
+Section: Tweaks
+Depends: firmware (>= 15.0), mobilesubstrate | ellekit

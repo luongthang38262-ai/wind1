@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Filter</key>
+	<dict>
+		<key>Bundles</key>
+		<array>
+			<string>com.tencent.xin</string>
+			<string>com.tencent.mqq</string>
+			<string>com.ss.iphone.ugc.Aweme</string>
+			<string>com.ss.iphone.article.Video</string>
+			<string>com.apple.FaceTime</string>
+			<string>com.apple.mobilemail</string>
+			<string>com.apple.camera</string>
+			<string>us.zoom.videomeetings</string>
+			<string>com.google.ios.youtube</string>
+			<string>com.burbn.instagram</string>
+			<string>com.zhiliaoapp.musically</string>
+		</array>
+	</dict>
+</dict>
+</plist>

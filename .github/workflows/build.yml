@@ -11,9 +11,7 @@ jobs:
       - name: deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y make clang perl libssl-dev libplist-dev libpng-dev \
-            libjpeg-dev libtiff-dev libwebp-dev liblcms2-dev libzstd-dev liblzma-dev \
-            libcurl4-openssl-dev zlib1g-dev fakeroot xz-utils unzip
+          sudo apt-get install -y make clang perl libssl-dev libplist-dev libpng-dev libjpeg-dev libtiff-dev libwebp-dev liblcms2-dev libzstd-dev liblzma-dev libcurl4-openssl-dev zlib1g-dev fakeroot xz-utils unzip
 
       - name: theos-sdk
         run: |
@@ -21,25 +19,23 @@ jobs:
           mkdir -p "$HOME/theos/sdks"
           curl -L https://github.com/theos/sdks/archive/master.tar.gz | tar xz -C /tmp
           mv /tmp/sdks-master/* "$HOME/theos/sdks/" || true
-          echo "--- theos 顶层 ---"
-          ls "$HOME/theos"
           echo "--- sdks ---"
           ls "$HOME/theos/sdks" | head -20
 
       - name: makefile
         run: |
-          cat > Makefile <<'VCAMEOF'
-          TARGET := iphone:clang:latest:15.0
-          ARCHS = arm64 arm64e
-          THEOS_PACKAGE_SCHEME = rootless
-          include $(THEOS)/makefiles/common.mk
-          TWEAK_NAME = vcamrootless
-          vcamrootless_FILES = Tweak.xm VCConfig.m VCPlayer.m VCProxy.m VCPreview.m
-          vcamrootless_CFLAGS = -fobjc-arc -O2
-          vcamrootless_FRAMEWORKS = Foundation UIKit AVFoundation CoreMedia CoreVideo CoreImage QuartzCore ImageIO
-          include $(THEOS_MAKE_PATH)/tweak.mk
-          VCAMEOF
-          echo "--- 生成的 Makefile（^I 表示 Tab）---"
+          {
+            printf '%s\n' 'TARGET := iphone:clang:latest:15.0'
+            printf '%s\n' 'ARCHS = arm64 arm64e'
+            printf '%s\n' 'THEOS_PACKAGE_SCHEME = rootless'
+            printf '%s\n' 'include $(THEOS)/makefiles/common.mk'
+            printf '%s\n' 'TWEAK_NAME = vcamrootless'
+            printf '%s\n' 'vcamrootless_FILES = Tweak.xm VCConfig.m VCPlayer.m VCProxy.m VCPreview.m'
+            printf '%s\n' 'vcamrootless_CFLAGS = -fobjc-arc -O2'
+            printf '%s\n' 'vcamrootless_FRAMEWORKS = Foundation UIKit AVFoundation CoreMedia CoreVideo CoreImage QuartzCore ImageIO'
+            printf '%s\n' 'include $(THEOS_MAKE_PATH)/tweak.mk'
+          } > Makefile
+          echo "--- Makefile ---"
           cat -A Makefile
 
       - name: build
@@ -47,9 +43,21 @@ jobs:
           set -o pipefail
           export THEOS="$HOME/theos"
           export PATH="$THEOS/bin:$PATH"
-          make package FINALPACKAGE=1 2>&1 | tee build.log
-          echo "===== build.log 最后 40 行 ====="
-          tail -n 40 build.log
+          echo "HOME=$HOME"
+          echo "THEOS=$THEOS"
+          echo "--- theos 顶层 ---"
+          ls "$THEOS" || true
+          test -f "$THEOS/makefiles/common.mk" || { echo "!!! theos 缺少 makefiles/common.mk"; exit 1; }
+          echo "--- 工作目录 ---"
+          pwd
+          ls -la
+          if ! make package FINALPACKAGE=1 2>&1 | tee build.log; then
+            echo "===== 编译失败，最后 60 行 ====="
+            tail -n 60 build.log
+            exit 1
+          fi
+          echo "===== 最后 30 行 ====="
+          tail -n 30 build.log
           ls -lh packages/
 
       - uses: actions/upload-artifact@v4
